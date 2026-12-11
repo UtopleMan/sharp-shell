@@ -104,6 +104,24 @@ public class ClassificationTests
         Assert.Contains(mentioned, classification.Reason!, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("sleep 1 &")]
+    [InlineData("sleep 1 & echo next")]
+    [InlineData("if true; then sleep 1 & fi")]
+    public void ALineAskingForBackgroundExecutionSaysSo(string commandLine)
+    {
+        Assert.True(Classify(commandLine).IsBackgroundRequest);
+    }
+
+    [Theory]
+    [InlineData("sleep 1 && echo done")]
+    [InlineData("diff <(a) <(b)")]
+    [InlineData("echo hi >&2")]
+    public void OnlyBackgroundExecutionIsABackgroundRequest(string commandLine)
+    {
+        Assert.False(Classify(commandLine).IsBackgroundRequest);
+    }
+
     [Fact]
     public void AnUnsupportedExpansionFormEscalates()
     {

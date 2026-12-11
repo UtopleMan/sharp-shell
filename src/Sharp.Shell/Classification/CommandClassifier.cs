@@ -22,7 +22,10 @@ public sealed class CommandClassifier(AppletRegistry applets)
 
         if (!parsed.IsParsed)
         {
-            return Classification.Unrunnable([], mutates: false, parsed.UnsupportedReason!);
+            return Classification.Unrunnable([], mutates: false, parsed.UnsupportedReason!) with
+            {
+                IsBackgroundRequest = parsed.IsBackgroundRequest,
+            };
         }
 
         Inspection inspection = new(applets, state);

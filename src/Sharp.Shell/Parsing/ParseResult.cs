@@ -11,11 +11,15 @@ namespace Sharp.Shell.Parsing;
 //                          substitution. Not an error: the line is handed to a real shell.
 //   IsSyntaxError          neither of those. Malformed input that bash would refuse too, which is
 //                          why a non-interactive shell stops at it rather than running on.
+//
+// IsBackgroundRequest narrows an unsupported construct to `&`, the one a host can offer its own way
+// of doing, so it can say how rather than only that the shell cannot.
 public sealed record ParseResult(
     ShellNode? Program,
     string? UnsupportedReason,
     bool IsIncomplete = false,
-    bool IsUnsupportedConstruct = false)
+    bool IsUnsupportedConstruct = false,
+    bool IsBackgroundRequest = false)
 {
     public bool IsParsed => Program is not null;
 

@@ -38,6 +38,7 @@ internal sealed class TokenParser(IReadOnlyList<Token> tokens)
     private string? unsupported;
     private bool incomplete;
     private bool unsupportedConstruct;
+    private bool backgroundRequest;
 
     public ParseResult Run()
     {
@@ -45,7 +46,7 @@ internal sealed class TokenParser(IReadOnlyList<Token> tokens)
 
         if (unsupported is not null)
         {
-            return new ParseResult(null, unsupported, incomplete, unsupportedConstruct);
+            return new ParseResult(null, unsupported, incomplete, unsupportedConstruct, backgroundRequest);
         }
 
         return program is null
@@ -74,7 +75,7 @@ internal sealed class TokenParser(IReadOnlyList<Token> tokens)
 
             if (IsOperator("&"))
             {
-                return RejectUnsupportedConstruct("background execution (&) has no meaning without processes");
+                return RejectBackgroundRequest();
             }
 
             if (Current.Kind != TokenKind.EndOfInput && !IsSeparator())
@@ -480,7 +481,7 @@ internal sealed class TokenParser(IReadOnlyList<Token> tokens)
 
             if (IsOperator("&"))
             {
-                return RejectUnsupportedConstruct("background execution (&) has no meaning without processes");
+                return RejectBackgroundRequest();
             }
 
             if (!IsSeparator() && !AtTerminator(terminators) && Current.Kind != TokenKind.EndOfInput)
@@ -905,6 +906,12 @@ internal sealed class TokenParser(IReadOnlyList<Token> tokens)
     {
         unsupportedConstruct |= unsupported is null;
         return Reject(reason);
+    }
+
+    private ShellNode? RejectBackgroundRequest()
+    {
+        backgroundRequest |= unsupported is null;
+        return RejectUnsupportedConstruct("background execution (&) has no meaning without processes");
     }
 
     private bool AtEndOfInput => Current.Kind == TokenKind.EndOfInput;
