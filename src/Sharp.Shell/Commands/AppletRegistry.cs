@@ -16,8 +16,7 @@ public sealed class AppletRegistry
     public IReadOnlyCollection<string> Names => byName.Keys;
 
     // CommandApplet answers questions about the registry it lives in, so the list is built first
-    // and the registry handed back to it once it exists. ps and kill are owned only where a host
-    // keeps background commands for them to reach.
+    // and the registry handed back to it once it exists.
     public static AppletRegistry CreateDefault(IBackgroundCommandTable? backgroundCommands = null)
     {
         AppletRegistry? registry = null;

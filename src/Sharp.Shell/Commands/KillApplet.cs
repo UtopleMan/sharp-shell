@@ -2,10 +2,8 @@ using Sharp.Shell.Execution;
 
 namespace Sharp.Shell.Commands;
 
-// kill N stops background command N and every process tree under it; kill -0 N asks whether it
-// runs. Operands are background command numbers (or %N), never PIDs. Every invocation is owned:
-// a signal flag is accepted and means "stop", because a refused flag would hand the line to the
-// native tier, where kill reaches every process on the machine.
+// WARNING: every flag must stay accepted. A refused flag hands the line to the native tier, where
+// kill reaches every process on the machine rather than this session's background commands.
 public sealed class KillApplet(IBackgroundCommandTable table) : IApplet
 {
     private const string PROBE = "-0";
@@ -28,37 +26,53 @@ public sealed class KillApplet(IBackgroundCommandTable table) : IApplet
             return AppletRun.Failed(2);
         }
 
-        bool isProbe = IsProbe(context.Arguments);
+        Func<string, List<string>, Action<string>, bool> answer = IsProbe(context.Arguments) ? Probe : Kill;
         List<string> output = [];
-        int failures = operands.Count(operand => !Answer(operand, isProbe, output, context.WriteError));
+        int failures = operands.Count(operand => !answer(operand, output, context.WriteError));
 
         return new AppletRun { Output = output, ExitCode = failures == 0 ? 0 : 1 };
     }
 
-    private bool Answer(string operand, bool isProbe, List<string> output, Action<string> writeError)
+    private bool Kill(string operand, List<string> output, Action<string> writeError)
     {
-        KillAnswer answer = NumberOf(operand) is { } number
-            ? isProbe ? table.Probe(number) : table.Kill(number)
-            : KillAnswer.NoSuchCommand;
-
-        switch (answer)
+        switch (AnswerFor(operand, table.Kill))
         {
-            case KillAnswer.NoSuchCommand:
-                writeError($"kill: no background command {operand}\n");
-                return false;
-            case KillAnswer.Running when isProbe:
-                output.Add($"background command {operand} is running\n");
-                return true;
             case KillAnswer.Running:
                 output.Add($"background command {operand} killed\n");
                 return true;
-            case KillAnswer.Finished when isProbe:
+            case KillAnswer.Finished:
+                writeError($"kill: background command {operand} has finished\n");
+                return false;
+            default:
+                writeError($"kill: no background command {operand}\n");
+                return false;
+        }
+    }
+
+    private bool Probe(string operand, List<string> output, Action<string> writeError)
+    {
+        switch (AnswerFor(operand, table.Probe))
+        {
+            case KillAnswer.Running:
+                output.Add($"background command {operand} is running\n");
+                return true;
+            case KillAnswer.Finished:
                 output.Add($"background command {operand} is not running\n");
                 return false;
             default:
-                writeError($"kill: background command {operand} has finished\n");
+                writeError($"kill: no background command {operand}\n");
                 return false;
         }
+    }
+
+    private static KillAnswer AnswerFor(string operand, Func<int, KillAnswer> ask)
+    {
+        if (NumberOf(operand) is not { } number)
+        {
+            return KillAnswer.NoSuchCommand;
+        }
+
+        return ask(number);
     }
 
     private static int? NumberOf(string operand)

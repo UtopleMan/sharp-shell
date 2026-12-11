@@ -33,12 +33,25 @@ internal sealed class TokenParser(IReadOnlyList<Token> tokens)
     private static readonly string[] ClosingKeywords =
         ["then", "elif", "else", "fi", "do", "done", "esac", "}", ";;"];
 
+    private static readonly Dictionary<string, Func<TokenParser, ShellNode?>> CompoundCommands = new(StringComparer.Ordinal)
+    {
+        ["{"] = parser => parser.ParseBraceGroup(),
+        ["if"] = parser => parser.ParseIf(),
+        ["while"] = parser => parser.ParseWhile(),
+        ["until"] = parser => parser.ParseWhile(),
+        ["for"] = parser => parser.ParseFor(),
+        ["case"] = parser => parser.ParseCase(),
+        ["select"] = parser => parser.ParseSelect(),
+        ["function"] = parser => parser.ParseKeywordFunction(),
+        ["[["] = parser => parser.ParseCondition(),
+    };
+
 
     private int index;
     private string? unsupported;
     private bool incomplete;
     private bool unsupportedConstruct;
-    private bool backgroundRequest;
+    private bool isBackgroundRequest;
 
     public ParseResult Run()
     {
@@ -46,7 +59,7 @@ internal sealed class TokenParser(IReadOnlyList<Token> tokens)
 
         if (unsupported is not null)
         {
-            return new ParseResult(null, unsupported, incomplete, unsupportedConstruct, backgroundRequest);
+            return new ParseResult(null, unsupported, incomplete, unsupportedConstruct, isBackgroundRequest);
         }
 
         return program is null
@@ -58,36 +71,7 @@ internal sealed class TokenParser(IReadOnlyList<Token> tokens)
 
     private bool IsOperator(string text) => Current.Kind == TokenKind.Operator && Current.Text == text;
 
-    private ShellNode? ParseSequence()
-    {
-        List<ShellNode> items = [];
-        SkipSeparators();
-
-        while (Current.Kind != TokenKind.EndOfInput)
-        {
-            ShellNode? item = ParseAndOr();
-            if (item is null)
-            {
-                return null;
-            }
-
-            items.Add(item);
-
-            if (IsOperator("&"))
-            {
-                return RejectBackgroundRequest();
-            }
-
-            if (Current.Kind != TokenKind.EndOfInput && !IsSeparator())
-            {
-                return Reject($"unexpected '{Describe(Current)}'");
-            }
-
-            SkipSeparators();
-        }
-
-        return items.Count == 1 ? items[0] : new SequenceNode(items);
-    }
+    private ShellNode? ParseSequence() => ParseCompoundList();
 
     private bool IsSeparator() => Current.Kind == TokenKind.Newline || IsOperator(";");
 
@@ -163,126 +147,119 @@ internal sealed class TokenParser(IReadOnlyList<Token> tokens)
 
     private ShellNode? ParseCommand()
     {
-        if (IsOperator("("))
+        if (CompoundCommandAt() is { } parse)
         {
-            return ParseSubshell();
+            return parse(this);
         }
 
-        if (IsOperator(")"))
+        if (IsOperator(")") || ClosingKeywords.Any(IsReservedWord))
         {
-            return Reject("unexpected ')'");
+            return Reject($"unexpected '{Describe(Current)}'");
         }
 
-        if (IsReservedWord("{"))
-        {
-            return ParseBraceGroup();
-        }
-
-        if (IsReservedWord("if"))
-        {
-            return ParseIf();
-        }
-
-        if (IsReservedWord("while") || IsReservedWord("until"))
-        {
-            return ParseWhile();
-        }
-
-        if (IsReservedWord("for"))
-        {
-            return ParseFor();
-        }
-
-        if (IsReservedWord("case"))
-        {
-            return ParseCase();
-        }
-
-        if (IsReservedWord("select"))
-        {
-            return ParseSelect();
-        }
-
-        if (IsReservedWord("function"))
-        {
-            return ParseKeywordFunction();
-        }
-
-        if (IsReservedWord("[["))
-        {
-            return ParseCondition();
-        }
-
-        if (StartsAFunctionDefinition())
-        {
-            return ParseNamedFunction();
-        }
-
-        if (ClosingKeywords.Any(IsReservedWord))
-        {
-            return Reject($"unexpected '{Current.Word!.LiteralText}'");
-        }
-
-        List<Assignment> assignments = [];
-        List<Word> words = [];
-        List<Redirection> redirections = [];
-
-        while (true)
-        {
-            if (Current.Kind == TokenKind.Word)
-            {
-                if (!TakeWord(assignments, words))
-                {
-                    return null;
-                }
-
-                continue;
-            }
-
-            if (IsOperator("<(") || IsOperator(">("))
-            {
-                return RejectUnsupportedConstruct("process substitution has no meaning without processes");
-            }
-
-            if (Current.Kind == TokenKind.Operator && TryReadRedirection(out Redirection? redirection))
-            {
-                if (redirection is null)
-                {
-                    return null;
-                }
-
-                redirections.Add(redirection);
-                continue;
-            }
-
-            break;
-        }
-
-        // Nothing at all where a command should start. At the end of the input that is a line
-        // ending in `|` or `&&`, which wants another line; anywhere else it is a syntax error.
-        if (words.Count == 0 && redirections.Count == 0 && assignments.Count == 0)
-        {
-            string reason = $"unexpected '{Describe(Current)}'";
-            return AtEndOfInput ? RejectIncomplete(reason) : Reject(reason);
-        }
-
-        return RejectProcessOnlyWords(words) ?? new SimpleCommand(assignments, words, redirections);
+        return ParseSimpleCommand();
     }
 
-    private bool TakeWord(List<Assignment> assignments, List<Word> words)
+    private Func<TokenParser, ShellNode?>? CompoundCommandAt()
     {
-        Word word = Current.Word!;
-
-        if (words.Count == 0 && TryReadAssignment(word) is { } assignment)
+        if (IsOperator("("))
         {
-            assignments.Add(assignment);
-            index++;
-            return true;
+            return parser => parser.ParseSubshell();
         }
 
-        words.Add(word);
+        if (LiteralWord is { } word && CompoundCommands.TryGetValue(word, out Func<TokenParser, ShellNode?>? parse))
+        {
+            return parse;
+        }
+
+        return StartsAFunctionDefinition() ? parser => parser.ParseNamedFunction() : null;
+    }
+
+    private string? LiteralWord =>
+        Current.Kind == TokenKind.Word && Current.Word!.IsFullyLiteral ? Current.Word.LiteralText : null;
+
+    private ShellNode? ParseSimpleCommand()
+    {
+        CommandParts parts = new();
+
+        if (!ReadCommandParts(parts))
+        {
+            return null;
+        }
+
+        if (parts.IsEmpty)
+        {
+            return RejectMissingCommand();
+        }
+
+        return RejectProcessOnlyWords(parts.Words) ?? new SimpleCommand(parts.Assignments, parts.Words, parts.Redirections);
+    }
+
+    // WARNING: at the end of the input an empty command is a line ending in `|` or `&&`, which wants
+    // another line; reading it as a syntax error would refuse a line the user has not finished.
+    private ShellNode? RejectMissingCommand()
+    {
+        string reason = $"unexpected '{Describe(Current)}'";
+        return AtEndOfInput ? RejectIncomplete(reason) : Reject(reason);
+    }
+
+    private bool ReadCommandParts(CommandParts parts)
+    {
+        CommandPartRead read = ReadCommandPart(parts);
+
+        while (read == CommandPartRead.Taken)
+        {
+            read = ReadCommandPart(parts);
+        }
+
+        return read == CommandPartRead.Ended;
+    }
+
+    private CommandPartRead ReadCommandPart(CommandParts parts)
+    {
+        if (Current.Kind == TokenKind.Word)
+        {
+            TakeWord(parts);
+            return CommandPartRead.Taken;
+        }
+
+        if (IsOperator("<(") || IsOperator(">("))
+        {
+            RejectUnsupportedConstruct("process substitution has no meaning without processes");
+            return CommandPartRead.Failed;
+        }
+
+        return ReadRedirectionPart(parts);
+    }
+
+    private CommandPartRead ReadRedirectionPart(CommandParts parts)
+    {
+        if (Current.Kind != TokenKind.Operator || !TryReadRedirection(out Redirection? redirection))
+        {
+            return CommandPartRead.Ended;
+        }
+
+        if (redirection is null)
+        {
+            return CommandPartRead.Failed;
+        }
+
+        parts.Redirections.Add(redirection);
+        return CommandPartRead.Taken;
+    }
+
+    private void TakeWord(CommandParts parts)
+    {
+        Word word = Current.Word!;
         index++;
-        return true;
+
+        if (parts.Words.Count == 0 && TryReadAssignment(word) is { } assignment)
+        {
+            parts.Assignments.Add(assignment);
+            return;
+        }
+
+        parts.Words.Add(word);
     }
 
     // NAME=value only counts before the command name, and only when the '=' sits in the word's
@@ -464,31 +441,41 @@ internal sealed class TokenParser(IReadOnlyList<Token> tokens)
         List<ShellNode> items = [];
         SkipSeparators();
 
-        while (Current.Kind != TokenKind.EndOfInput && !AtTerminator(terminators))
+        while (!AtListEnd(terminators))
         {
-            ShellNode? item = ParseAndOr();
-            if (item is null)
+            if (ParseListItem(terminators) is not { } item)
             {
                 return null;
             }
 
             items.Add(item);
-
-            if (IsOperator("&"))
-            {
-                return RejectBackgroundRequest();
-            }
-
-            if (!IsSeparator() && !AtTerminator(terminators) && Current.Kind != TokenKind.EndOfInput)
-            {
-                return Reject($"unexpected '{Describe(Current)}'");
-            }
-
-            SkipSeparators();
         }
 
         return items.Count == 1 ? items[0] : new SequenceNode(items);
     }
+
+    private ShellNode? ParseListItem(string[] terminators)
+    {
+        if (ParseAndOr() is not { } item)
+        {
+            return null;
+        }
+
+        if (IsOperator("&"))
+        {
+            return RejectBackgroundRequest();
+        }
+
+        if (!IsSeparator() && !AtListEnd(terminators))
+        {
+            return Reject($"unexpected '{Describe(Current)}'");
+        }
+
+        SkipSeparators();
+        return item;
+    }
+
+    private bool AtListEnd(string[] terminators) => AtEndOfInput || AtTerminator(terminators);
 
     private bool AtTerminator(string[] terminators) =>
         terminators.Any(terminator => terminator.StartsWith(';') ? IsOperator(terminator) : IsReservedWord(terminator))
@@ -905,7 +892,7 @@ internal sealed class TokenParser(IReadOnlyList<Token> tokens)
 
     private ShellNode? RejectBackgroundRequest()
     {
-        backgroundRequest |= unsupported is null;
+        isBackgroundRequest |= unsupported is null;
         return RejectUnsupportedConstruct("background execution (&) has no meaning without processes");
     }
 
@@ -918,4 +905,22 @@ internal sealed class TokenParser(IReadOnlyList<Token> tokens)
         TokenKind.Word => token.Word!.LiteralText,
         _ => token.Text,
     };
+}
+
+internal sealed class CommandParts
+{
+    public List<Assignment> Assignments { get; } = [];
+
+    public List<Word> Words { get; } = [];
+
+    public List<Redirection> Redirections { get; } = [];
+
+    public bool IsEmpty => Words.Count == 0 && Redirections.Count == 0 && Assignments.Count == 0;
+}
+
+internal enum CommandPartRead
+{
+    Taken,
+    Ended,
+    Failed,
 }

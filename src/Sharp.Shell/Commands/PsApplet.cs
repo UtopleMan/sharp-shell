@@ -3,9 +3,8 @@ using Sharp.Shell.Execution;
 
 namespace Sharp.Shell.Commands;
 
-// Lists this session's background commands, finished ones included. Every invocation is owned:
-// arguments are ignored rather than refused, because a refused flag would hand `ps aux` to the
-// native tier and list the machine.
+// WARNING: arguments must stay ignored rather than refused. A refused flag hands `ps aux` to the
+// native tier, which lists every process on the machine.
 public sealed class PsApplet(IBackgroundCommandTable table) : IApplet
 {
     private const int COMMAND_WIDTH = 40;
@@ -44,10 +43,20 @@ public sealed class PsApplet(IBackgroundCommandTable table) : IApplet
     private static string[] Cells(BackgroundCommandRow row) =>
         [$"{row.Number}", row.State, Elapsed(row.Elapsed), row.Description, Clipped(row.Command), row.LogPath];
 
-    private static string Elapsed(TimeSpan elapsed) =>
-        elapsed.TotalHours >= 1 ? $"{(int)elapsed.TotalHours}h{elapsed.Minutes:00}m"
-        : elapsed.TotalMinutes >= 1 ? $"{elapsed.Minutes}m{elapsed.Seconds:00}s"
-        : $"{elapsed.Seconds}s";
+    private static string Elapsed(TimeSpan elapsed)
+    {
+        if (elapsed.TotalHours >= 1)
+        {
+            return $"{(int)elapsed.TotalHours}h{elapsed.Minutes:00}m";
+        }
+
+        if (elapsed.TotalMinutes >= 1)
+        {
+            return $"{elapsed.Minutes}m{elapsed.Seconds:00}s";
+        }
+
+        return $"{elapsed.Seconds}s";
+    }
 
     private static string Clipped(string command)
     {

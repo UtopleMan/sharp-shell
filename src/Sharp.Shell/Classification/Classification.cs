@@ -25,9 +25,6 @@ public enum ExecutionTier
 // Not owning `git` is not one of those reasons any more: the shell runs the line and asks about
 // `git` at the dispatch point like every other command.
 //
-// IsBackgroundRequest says the line was unrunnable because it asked for `&`, so a host with its own
-// way of running a command in the background can point at it.
-//
 // KnowsEveryRead and KnowsEveryWrite say whether each list is the whole truth. An operand that only
 // becomes a path when the line runs — `cat "$file"`, `> $out` — is left out rather than guessed at,
 // and the flag for its kind goes false so the caller falls back to a coarser question about that

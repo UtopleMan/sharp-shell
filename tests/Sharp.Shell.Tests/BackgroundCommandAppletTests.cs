@@ -117,6 +117,23 @@ public class BackgroundCommandAppletTests
     }
 
     [Fact]
+    public void KillZeroOfAnOperandThatIsNoNumberNamesIt()
+    {
+        ShellResult result = Run("kill -0 server");
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("no background command server", result.Stderr);
+    }
+
+    [Fact]
+    public void PsShowsHoursAndMinutesForACommandRunningAnHourOrMore()
+    {
+        table.Rows.Add(new BackgroundCommandRow(1, "running", new TimeSpan(2, 5, 9), "watch", "npm run watch", "/s/bash-1.log"));
+
+        Assert.Contains("  2h05m  ", Run("ps").Stdout);
+    }
+
+    [Fact]
     public void KillOfAProcessIdReachesNothing()
     {
         ShellResult result = Run("kill 12345");
