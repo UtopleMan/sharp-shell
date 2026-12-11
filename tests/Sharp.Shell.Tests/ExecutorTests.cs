@@ -18,6 +18,20 @@ public class ExecutorTests
         Assert.Equal(0, result.ExitCode);
     }
 
+    [Theory]
+    [InlineData("echo done", "done\n")]
+    [InlineData("echo fi then }", "fi then }\n")]
+    [InlineData("for x in a; do echo $x done; done", "a done\n")]
+    public void AReservedWordAfterTheCommandNameIsAnArgument(string commandLine, string expected)
+    {
+        using ShellHarness harness = new();
+
+        ShellResult result = harness.Run(commandLine);
+
+        Assert.Equal(expected, result.Stdout);
+        Assert.Equal(0, result.ExitCode);
+    }
+
     [Fact]
     public void AndShortCircuitsOnFailure()
     {

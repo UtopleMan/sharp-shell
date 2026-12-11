@@ -4,7 +4,8 @@
 # now passes — delete its line when that happens. Regenerate with
 # DUETUI_CORPUS_BASELINE=1 dotnet test tests/Sharp.Shell.Tests/Sharp.Shell.Tests.csproj
 #
-# 2163 of 2787 bash-comparable cases fail at this baseline (2186 before alias, source and the
+# 2150 of 2787 bash-comparable cases fail at this baseline (2163 before a reserved word after
+# a command name was read as an argument, 2186 before alias, source and the
 # directory stack, 2195 before the options table existed,
 # 2215 before IFS drove field splitting and ~ expanded to $HOME,
 # 2221 before the exported variables reached a child process,
@@ -544,7 +545,6 @@ brace-expansion.test.sh:6  stdout 'a_c a_d b_c b_d\n' != '{a,b}_{c,d}\n'
 brace-expansion.test.sh:7  stdout '000 001 010 011 100 101 110 111\n' != '{0,1}{0,1}{0,1}\n'
 brace-expansion.test.sh:8  stdout 'a_c a_d b_c b_d\n' != '{a,b}_{c,d}\n'
 brace-expansion.test.sh:9  stdout '-Xb- -cd-\n' != '-{Xb,cd}-\n'
-bugs.test.sh:0  stdout 'done\n' != ''
 bugs.test.sh:10  status 126 != 127
 bugs.test.sh:14  stdout 'start\nend\n' != ''
 bugs.test.sh:15  stdout '0\n1\n' != ''
@@ -1277,15 +1277,11 @@ errexit-osh.test.sh:27  stdout 'before\n\nafter\n## N-I dash/bash/mksh/ash statu
 errexit-osh.test.sh:28  stdout 'hi\n' != '' — local is not implemented, so errexit stops the run
 errexit-osh.test.sh:29  stdout '['one', '', 'two']\n' != ''
 errexit-osh.test.sh:3  stdout '' != 'status=127\nstatus=127\nstatus=127\n'
-errexit-osh.test.sh:30  stdout '1 2\nA\ndone\n' != ''
 errexit-osh.test.sh:33  stdout 'yes\nyes\nyes\n' != 'while\nwhile\nwhile\nwhile\nwhile\nwhile\nwhile\nwhile\nwhile\nwhile\nwhile\nwhile\nwhile\…
-errexit.test.sh:0  status 1 != 2
-errexit.test.sh:1  status 127 != 2
 errexit.test.sh:12  status 1 != 0
 errexit.test.sh:15  stdout 'ok\n' != 'ok\nok\nok\nok\nok\nok\nok\nok\nok\nok\nok\nok\nok\nok\nok\nok\nok\nok\nok\nok\nok\nok\nok…'
 errexit.test.sh:16  status 1 != 2
 errexit.test.sh:17  stdout 'one\n' != 'one\ntwo\nthree\n'
-errexit.test.sh:24  stdout 'true\n' != ''
 errexit.test.sh:25  stdout 'one\n' != ''
 errexit.test.sh:26  stdout 'one\n[three]\n' != 'one\ntwo\nfour\n'
 errexit.test.sh:27  stdout 'status=1\nstatus=1\nstatus=1\n' != 'status=127\nstatus=127\nstatus=127\n'
@@ -1375,7 +1371,6 @@ func-parsing.test.sh:11  status 0 != 2
 func-parsing.test.sh:12  status 0 != 2
 func-parsing.test.sh:2  status 2 != 0
 func-parsing.test.sh:3  status 2 != 0
-func-parsing.test.sh:6  stdout '}\n' != ''
 func-parsing.test.sh:7  stdout 'func-name.ext\n' != ''
 func-parsing.test.sh:8  stdout 'func-name=ext\n' != ''
 func-parsing.test.sh:9  status 1 != 2
@@ -1452,9 +1447,6 @@ here-doc.test.sh:5  stdout 'here\n' != 'here\n\n'
 here-doc.test.sh:6  stdout 'here\n' != 'here\n\n'
 here-doc.test.sh:7  stdout 'hello\n' != ''
 here-doc.test.sh:8  stdout 'here\n' != ''
-if_.test.sh:1  stdout 'else\n' != ''
-if_.test.sh:2  stdout 'elif\n' != ''
-if_.test.sh:3  stdout 'elif\n' != ''
 if_.test.sh:4  stdout 'hi\n' != ''
 interactive-parse.test.sh:0  stdout 'hi\n^D\n' != '^D\n'
 interactive.test.sh:0  stdout 'one\n' != ''
@@ -1499,8 +1491,6 @@ loop.test.sh:14  stdout '> 1\nShould not print\nsubshell status=0\n. 1\n> 2\nSho
 loop.test.sh:15  stdout '> 1\nShould not print\nshould fail after subshell\n. 1\n> 2\nShould not print\nshould fail…' != ''
 loop.test.sh:16  stdout 'hi\n' != 'hi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi\nhi…'
 loop.test.sh:17  stdout 'a\n--\n' != 'a\nb\nc\n--\n'
-loop.test.sh:18  stdout 'done\n' != ''
-loop.test.sh:19  stdout 'i=1\ni=2\ni=3\ndone\n' != ''
 loop.test.sh:2  stdout '' != 'hi\nhi\nhi\n'
 loop.test.sh:20  stdout 'one\n' != 'one\ntwo\n'
 loop.test.sh:21  stdout '1\n3\n' != ''
@@ -1706,7 +1696,6 @@ redirect.test.sh:27  stdout 'hello\n' != ''
 redirect.test.sh:28  stdout 'line=first\nCONTENTS\nfirst\nsecond\n' != ''
 redirect.test.sh:29  stdout 'line1=first line2=second\n' != ''
 redirect.test.sh:30  stdout 'ok\nok\nok\n' != ''
-redirect.test.sh:31  stdout 'done\n' != ''
 redirect.test.sh:32  stdout 'hi\nhi\nhi\n' != ''
 redirect.test.sh:35  status 1 != 2
 redirect.test.sh:36  stdout 'foo55\n' != ''
@@ -1828,7 +1817,6 @@ sh-usage.test.sh:6  stdout '['a', 'b']\n' != ''
 sh-usage.test.sh:7  stdout '['--help', '--help', '-h']\n' != ''
 sh-usage.test.sh:8  stdout '['--help', '-h']\n' != ''
 shell-bugs.test.sh:0  stdout 'supports -f\nenv\n' != ''
-shell-grammar.test.sh:23  status 2 != 0
 shell-grammar.test.sh:30  status 99 != 2
 shell-grammar.test.sh:35  status 99 != 0
 shell-grammar.test.sh:36  status 99 != 2

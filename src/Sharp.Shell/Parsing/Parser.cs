@@ -231,11 +231,6 @@ internal sealed class TokenParser(IReadOnlyList<Token> tokens)
         {
             if (Current.Kind == TokenKind.Word)
             {
-                if (words.Count > 0 && ClosingKeywords.Any(IsReservedWord))
-                {
-                    break;
-                }
-
                 if (!TakeWord(assignments, words))
                 {
                     return null;
