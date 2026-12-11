@@ -56,14 +56,27 @@ public sealed class ShellExecutor(AppletRegistry applets, ICommandExecutor exter
         IEnumerable<string> input,
         CancellationToken cancellationToken)
     {
+        CollectedOutput collected = new();
+        ShellRun run = Run(commandLine, state, input, collected, cancellationToken);
+
+        return run with { Result = run.Result with { Stdout = collected.Output, Stderr = collected.Error } };
+    }
+
+    public ShellRun Run(
+        string commandLine,
+        ShellState state,
+        IEnumerable<string> input,
+        IShellOutput sink,
+        CancellationToken cancellationToken)
+    {
         state.BeginRun();
         Classification classification = classifier.Classify(commandLine, state);
 
         return new ShellRun(
             classification,
             classification.IsRunnable
-                ? RunText(commandLine, state, input, cancellationToken)
-                : RunWholeLine(commandLine, classification, state, cancellationToken));
+                ? RunText(commandLine, state, input, sink, cancellationToken)
+                : RunWholeLine(commandLine, classification, state, sink, cancellationToken));
     }
 
     // The coarse request. A line nobody can decompose is approved as one target, and a host that
@@ -72,6 +85,7 @@ public sealed class ShellExecutor(AppletRegistry applets, ICommandExecutor exter
         string commandLine,
         Classification classification,
         ShellState state,
+        IShellOutput sink,
         CancellationToken cancellationToken)
     {
         CommandApproval approval = approver.ApproveLine(commandLine, state.WorkingDirectory, cancellationToken);
@@ -80,8 +94,9 @@ public sealed class ShellExecutor(AppletRegistry applets, ICommandExecutor exter
         {
             string refusal = approval.Reason ?? "the command line was not approved";
             state.RequestRefusal(refusal);
+            sink.WriteError(state.Message(refusal));
 
-            return new ShellResult(RefusedExitCode, string.Empty, state.Message(refusal), refusal);
+            return new ShellResult(RefusedExitCode, string.Empty, string.Empty, refusal);
         }
 
         CommandExecution execution = external.ExecuteLine(
@@ -92,12 +107,17 @@ public sealed class ShellExecutor(AppletRegistry applets, ICommandExecutor exter
 
         if (!execution.IsSupported)
         {
-            return new ShellResult(127, string.Empty, state.Message(classification.UnrunnableReason!));
+            sink.WriteError(state.Message(classification.UnrunnableReason!));
+            return new ShellResult(127, string.Empty, string.Empty);
         }
 
-        string output = TextStream.Collect(execution.Output);
+        foreach (string chunk in execution.Output)
+        {
+            sink.WriteOutput(chunk);
+        }
 
-        return new ShellResult(execution.ExitCode, output, execution.Error);
+        sink.WriteError(execution.Error);
+        return new ShellResult(execution.ExitCode, string.Empty, string.Empty);
     }
 
     internal ShellResult Execute(string commandLine, ShellState state, CancellationToken cancellationToken) =>
@@ -124,26 +144,51 @@ public sealed class ShellExecutor(AppletRegistry applets, ICommandExecutor exter
         IEnumerable<string> input,
         CancellationToken cancellationToken)
     {
+        CollectedOutput collected = new();
+        ShellResult result = RunText(commandLine, state, input, collected, cancellationToken);
+
+        return result with { Stdout = collected.Output, Stderr = collected.Error };
+    }
+
+    private ShellResult RunText(
+        string commandLine,
+        ShellState state,
+        IEnumerable<string> input,
+        IShellOutput sink,
+        CancellationToken cancellationToken)
+    {
         ParseResult parsed = Parser.Parse(commandLine);
-        StringBuilder standardOutput = new();
-        StringBuilder standardError = new();
 
         if (!parsed.IsParsed)
         {
-            standardError.Append(state.Message(parsed.UnsupportedReason!));
-            return new ShellResult(2, string.Empty, standardError.ToString());
+            sink.WriteError(state.Message(parsed.UnsupportedReason!));
+            return new ShellResult(2, string.Empty, string.Empty);
         }
 
         int exitCode = Run(
             parsed.Program!,
             state,
             input,
-            chunk => standardOutput.Append(chunk),
-            text => standardError.Append(text),
+            sink.WriteOutput,
+            sink.WriteError,
             cancellationToken);
 
-        return new ShellResult(
-            exitCode, standardOutput.ToString(), standardError.ToString(), state.RefusalReason);
+        return new ShellResult(exitCode, string.Empty, string.Empty, state.RefusalReason);
+    }
+
+    private sealed class CollectedOutput : IShellOutput
+    {
+        private readonly StringBuilder output = new();
+
+        private readonly StringBuilder error = new();
+
+        public string Output => output.ToString();
+
+        public string Error => error.ToString();
+
+        public void WriteOutput(string text) => output.Append(text);
+
+        public void WriteError(string text) => error.Append(text);
     }
 
     private int Run(

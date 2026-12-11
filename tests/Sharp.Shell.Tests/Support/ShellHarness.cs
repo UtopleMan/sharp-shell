@@ -52,6 +52,9 @@ internal sealed class ShellHarness : IDisposable
     public ShellRun Classified(string commandLine) =>
         Executor().Run(commandLine, State(Root), CancellationToken.None);
 
+    public ShellRun Streamed(string commandLine, IShellOutput sink) =>
+        Executor().Run(commandLine, State(Root), TextStream.Empty, sink, CancellationToken.None);
+
     private ShellState State(string root, string? workingDirectory = null) =>
         new(root, workingDirectory, SHELL_NAME, Environment);
 
